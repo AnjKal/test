@@ -1,0 +1,356 @@
+import { useEffect, useRef, useState } from "react";
+
+import BpmnModeler from "bpmn-js/lib/Modeler";
+
+import {
+  BpmnPropertiesPanelModule,
+  BpmnPropertiesProviderModule
+} from "bpmn-js-properties-panel";
+
+const EMPTY_DIAGRAM = `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+  id="Definitions_1"
+  targetNamespace="http://bpmn.io/schema/bpmn">
+
+  <bpmn:process id="Process_1" isExecutable="true">
+    <bpmn:startEvent id="StartEvent_1"/>
+  </bpmn:process>
+
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane
+      id="BPMNPlane_1"
+      bpmnElement="Process_1">
+
+      <bpmndi:BPMNShape
+        id="StartEvent_1_di"
+        bpmnElement="StartEvent_1">
+        <dc:Bounds
+          x="180"
+          y="120"
+          width="36"
+          height="36"/>
+      </bpmndi:BPMNShape>
+
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+
+</bpmn:definitions>`;
+
+export default function App() {
+  const canvasRef = useRef(null);
+  const propertiesRef = useRef(null);
+  const modelerRef = useRef(null);
+  const fileInputRef = useRef(null);
+
+  const [showXmlModal, setShowXmlModal] = useState(false);
+  const [xmlContent, setXmlContent] = useState("");
+
+  useEffect(() => {
+    const modeler = new BpmnModeler({
+      container: canvasRef.current,
+
+      propertiesPanel: {
+        parent: propertiesRef.current
+      },
+
+      additionalModules: [
+        BpmnPropertiesPanelModule,
+        BpmnPropertiesProviderModule
+      ]
+    });
+
+    modelerRef.current = modeler;
+
+    loadEmptyDiagram(modeler);
+
+    return () => {
+      modeler.destroy();
+    };
+  }, []);
+
+  const loadEmptyDiagram = async (modeler) => {
+    try {
+      await modeler.importXML(EMPTY_DIAGRAM);
+
+      const canvas = modeler.get("canvas");
+
+      canvas.zoom("fit-viewport");
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleClear = async () => {
+    if (!modelerRef.current) return;
+
+    await loadEmptyDiagram(modelerRef.current);
+  };
+
+  const handleUploadClick = () => {
+    fileInputRef.current?.click();
+  };
+
+  const handleFileUpload = async (event) => {
+    const file = event.target.files?.[0];
+
+    if (!file || !modelerRef.current) return;
+
+    try {
+      const xml = await file.text();
+
+      await modelerRef.current.importXML(xml);
+
+      const canvas = modelerRef.current.get("canvas");
+
+      canvas.zoom("fit-viewport");
+    } catch (error) {
+      console.error(error);
+      alert("Invalid BPMN/XML file");
+    }
+
+    event.target.value = "";
+  };
+
+  const handleViewXml = async () => {
+    if (!modelerRef.current) return;
+
+    try {
+      const { xml } = await modelerRef.current.saveXML({
+        format: true
+      });
+
+      setXmlContent(xml);
+      setShowXmlModal(true);
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
+  const handleCopyXml = async () => {
+    try {
+      await navigator.clipboard.writeText(xmlContent);
+      alert("XML copied to clipboard");
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
+  const handleDownloadXml = () => {
+    const blob = new Blob([xmlContent], {
+      type: "application/xml"
+    });
+
+    const url = URL.createObjectURL(blob);
+
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = "diagram.bpmn";
+
+    document.body.appendChild(link);
+
+    link.click();
+
+    document.body.removeChild(link);
+
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div
+      style={{
+        height: "100vh",
+        display: "flex",
+        flexDirection: "column",
+        background: "#f5f7fa"
+      }}
+    >
+      {/* Toolbar */}
+
+      <div
+        style={{
+          height: "60px",
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          padding: "0 20px",
+          borderBottom: "1px solid #ddd",
+          background: "#fff"
+        }}
+      >
+        <h2
+          style={{
+            margin: 0
+          }}
+        >
+          FluxNova BPMN Playground
+        </h2>
+
+        <div
+          style={{
+            display: "flex",
+            gap: "10px"
+          }}
+        >
+          <button onClick={handleUploadClick}>
+            Upload BPMN
+          </button>
+
+          <button onClick={handleViewXml}>
+            View XML
+          </button>
+
+          <button onClick={handleClear}>
+            Clear Diagram
+          </button>
+        </div>
+      </div>
+
+      {/* Main Content */}
+
+      <div
+        style={{
+          flex: 1,
+          display: "flex",
+          overflow: "hidden"
+        }}
+      >
+        {/* BPMN Canvas */}
+
+        <div
+          ref={canvasRef}
+          style={{
+            flex: 1,
+            background: "#fff"
+          }}
+        />
+
+        {/* Properties Panel */}
+
+        <div
+          ref={propertiesRef}
+          style={{
+            width: "350px",
+            borderLeft: "1px solid #ddd",
+            background: "#fff",
+            overflow: "auto"
+          }}
+        />
+      </div>
+
+      {/* Footer with Run Button */}
+
+      <div
+        style={{
+          height: "60px",
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+          borderTop: "1px solid #ddd",
+          background: "#fff",
+          gap: "10px"
+        }}
+      >
+        <button style={{ padding: "10px 20px", fontSize: "16px", fontWeight: "bold" }}>
+          Run
+        </button>
+      </div>
+
+      {/* Hidden Upload Input */}
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".bpmn,.xml"
+        style={{ display: "none" }}
+        onChange={handleFileUpload}
+      />
+
+      {/* XML Modal */}
+
+      {showXmlModal && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.5)",
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+            zIndex: 9999
+          }}
+        >
+          <div
+            style={{
+              width: "80%",
+              height: "80%",
+              background: "#fff",
+              borderRadius: "8px",
+              display: "flex",
+              flexDirection: "column",
+              overflow: "hidden"
+            }}
+          >
+            <div
+              style={{
+                padding: "16px",
+                borderBottom: "1px solid #ddd",
+                fontWeight: "bold"
+              }}
+            >
+              BPMN XML
+            </div>
+
+            <textarea
+              value={xmlContent}
+              readOnly
+              style={{
+                flex: 1,
+                border: "none",
+                outline: "none",
+                resize: "none",
+                padding: "16px",
+                fontFamily: "monospace",
+                fontSize: "13px"
+              }}
+            />
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                padding: "16px",
+                borderTop: "1px solid #ddd"
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  gap: "10px"
+                }}
+              >
+                <button onClick={handleCopyXml}>
+                  Copy XML
+                </button>
+
+                <button onClick={handleDownloadXml}>
+                  Download BPMN
+                </button>
+              </div>
+
+              <button
+                onClick={() => setShowXmlModal(false)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
